@@ -667,11 +667,8 @@ knitr::include_graphics(str_c(maak_pad(hoofdstuk, "figuren/EQR"), "visindex_EQR.
 
 ```{r 092-figuur-spindiagram, fig.cap=cap_spindiagram, out.width="70%", fig.show="hold", fig.fullwidth=TRUE}
 
-# cap_spindiagram <-
-#   str_c("EQR en metriek scores voor de verschillende saliniteitszones van de Zeeschelde in ",laatste_jaar,". Zie tabel 9.2 voor betekenis metrieken")
-
 cap_spindiagram <-
-  str_c("EQR en metriek scores voor de verschillende saliniteitszones van de Zeeschelde in ",laatste_jaar,". Zie tabel \@ref(tab:090-tabel-metrieken-visindex) voor betekenis metrieken")
+  str_c("EQR en metriek scores voor de verschillende saliniteitszones van de Zeeschelde in ",laatste_jaar,". Zie tabel 9.2 voor betekenis metrieken")
 
 figs_spin <- 
   list.files(maak_pad(hoofdstuk, "figuren/EQR"), full.names = TRUE) %>% 
