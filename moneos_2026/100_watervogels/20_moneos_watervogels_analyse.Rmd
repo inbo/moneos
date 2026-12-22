@@ -1836,3 +1836,172 @@ meta_data %>%
 #          som_ha = case_when(niveau3 == "Zoet kort verblijf" & jaar > 2013 ~ som_ha - 12, .default = som_ha))
 
 ```
+
+### Natuurindicator INBO Dataset Winterwatervogels Zeeschelde
+
+```{r dataset maken natuurindicator}
+## natuurindicatordataset is op alle soorten excl. meeuwen en sternen
+
+### Selecteren watervogels Zeeschelde MONEOS-rapport
+data_watervogels <- WV_DB %>% 
+  filter(analyse_ZS == TRUE)
+
+
+```
+
+### Natuurindicator wintermaximum per analyseset
+
+```{r wintermaximum-Natuurindicatorberekening, fig.height=6, fig.width=8}
+
+# IHD-Z: gemiddelde van de seizoensmaxima (excl. meeuwen) over de laatse 5 seizoenen mag niet minder zijn dan 40 000. Dit criterium is afgeleid van de aantallen op de Zeeschelde maar de doelen moeten gehaald worden binnen werkingsgebied IHD-Z
+# er is ook een criterium voor het seizoensminimum voor de Zeeschelde (3500) maar door het terugschroeven van de monitoring kan dit niet meer berekend worden (en in de sigma en vallei gebieden is er geen systematische jaarrond watervogeltelling als je dit zou willen evalueren op het volledige IHD-Z gebied)
+
+##pas telseizoen1 aan!
+
+SeizMax <- function(data, type){
+  data %>% 
+    dplyr::filter(telseizoen_yr %in% c(1991:2025)) %>%  
+    dplyr::filter(taxongroupcode != "MS") %>% # geen meeuwen of sternen  # geen meeuwen of sternen
+    dplyr::filter(maand %in% c(10:12, 1:3)) %>%
+    group_by(telseizoen_yr, maand) %>% 
+    summarise(aantal = sum(aantal, na.rm = TRUE)) %>% 
+    group_by(telseizoen_yr) %>% 
+    summarise(Wmax = max(aantal, na.rm = TRUE)) %>% 
+    mutate(type = type)
+}
+
+Wmax_Zsch <- data_watervogels %>% 
+  dplyr::filter(rivier == "Zeeschelde") %>% 
+  SeizMax("Zeeschelde") #zonder de boottellingen op de rupel
+
+##Natuurindicator data Zeeschelde met zijrivieren
+
+Wmax_Zsch_ZR <- data_watervogels %>% 
+  dplyr::filter(locationgroupcode == "ZS" | locationgroupcode == "ZR") %>%
+  SeizMax("Zeeschelde + zijrivieren") 
+
+##Natuurindicator data Zeeschelde met zijrivieren EN alle sigmagebieden (wetlands en estuarien)
+
+Wmax_Zsch_ZR_Sigma <- data_watervogels %>% 
+  dplyr::filter(locationgroupcode == "ZS" | locationgroupcode == "ZR" | locationgroupcode == "SWETL" | locationgroupcode == "SEST") %>%
+  SeizMax("Zeeschelde + zijrivieren + Sigma")
+
+```
+
+### Natuurindicator glijdend gemiddelde per analyseset
+
+
+```{r bereken glijdendgemiddel met CI, include=FALSE}
+# Bereken glijdend gemiddelde met CI
+# data = tibble, x = column for x-data, value = column with data for rolling mean, n = width of average(window size)
+mav_wm <- function(data, x, value, n){
+  rol <- data %>%
+    mutate(x = x,
+           v = value,
+           m = roll_mean(value,n=n, fill = NA),
+           sd = roll_sd(value,n=n, fill = NA),
+           ci_min = m + 1.96*sd/sqrt(n),
+           ci_max = m - 1.96*sd/sqrt(n))
+}
+mav_Zsc <- Wmax_Zsch %>% mav_wm(.$telseizoen_yr, .$Wmax, 5)
+
+##voor natuurindicator
+mav_Zsc_ZR <- Wmax_Zsch_ZR %>% mav_wm(.$telseizoen_yr, .$Wmax, 5)
+
+mav_Zsc_ZR %>%   
+  write_csv(paste0(pad_tabellen, "mav_Zsc_ZR.csv"))
+mav_Zsc_ZR_Sigma <- Wmax_Zsch_ZR_Sigma %>% mav_wm(.$telseizoen_yr, .$Wmax, 5)
+mav_Zsc_ZR_Sigma %>%
+  write_csv(paste0(pad_tabellen, "mav_Zsc_ZR_Sigma.csv"))
+
+```
+
+
+```{r plotfunctie natuurindicator, include=FALSE}
+# Plot glijdend gemiddelde
+
+# plot_mav <- function(data){
+#   if(n_distinct(data$type)<2){
+#     data %>% ggplot(aes(x=x)) + 
+#       geom_errorbar(aes(ymin=ci_min, ymax=ci_max), width=.2) +
+#       geom_point(aes(y=m), size = 2.5, color="blue") +
+#       geom_line(aes(y=m), color="blue") +
+#       geom_hline(yintercept = 40000, linetype = 2, size = 1.4) +
+#       labs(y = "Wintermaximum") +
+#       scale_x_continuous(breaks = seq(1990, 2020, by = 5)) + 
+#       scale_y_continuous(breaks = seq(0, 85000, by = 20000),
+#                          limits = c(0, 85000)) +
+#       theme(axis.title.x = element_blank()) }
+#   else{
+#     data %>% ggplot(aes(x=x)) + 
+#       geom_errorbar(aes(ymin=ci_min, ymax=ci_max, color = type), width=.2,
+#                     position=position_dodge(0.1)) +
+#       geom_point(aes(y=m, color = type), size = 2.5) +
+#       geom_line(aes(y=m, color = type)) +
+#       geom_hline(yintercept = 40000, linetype = 2, size = 1.4) +
+#       labs(y = "Wintermaximum") +
+#       scale_x_continuous(breaks = seq(1990, 2020, by = 5)) + 
+#       scale_y_continuous(breaks = seq(0, 85000, by = 20000),
+#                          limits = c(0, 85000)) +
+#       theme(axis.title.x = element_blank()) +
+#       scale_color_manual(values=c("blue", "red"))+
+#       theme(legend.title=element_blank(),
+#             legend.position="top") }
+# }
+
+plot_mav <- function(data){
+  if(n_distinct(data$type)<2){
+    data %>% ggplot(aes(x=x)) + 
+      geom_errorbar(aes(ymin=ci_min, ymax=ci_max), width=.2) +
+      geom_point(aes(y=m), size = 2.5, color="blue") +
+      geom_line(aes(y=m), color="blue") +
+      geom_hline(yintercept = 40000, linetype = 2, size = 1.4) +
+      labs(y = "Wintermaximum") +
+      scale_x_continuous(breaks = seq(1990, 2022, by = 5)) + 
+      scale_y_continuous(breaks = seq(0, 85000, by = 20000),
+                         limits = c(0, 85000)) +
+      theme(axis.title.x = element_blank()) 
+  }else if(n_distinct(data$type)>1 & n_distinct(data$type)<3){
+    data %>% ggplot(aes(x=x)) + 
+      geom_errorbar(aes(ymin=ci_min, ymax=ci_max, color = type), width=.2,
+                    position=position_dodge(0.1)) +
+      geom_point(aes(y=m, color = type), size = 2.5) +
+      geom_line(aes(y=m, color = type)) +
+      geom_hline(yintercept = 40000, linetype = 2, size = 1.4) +
+      labs(y = "Wintermaximum") +
+      scale_x_continuous(breaks = seq(1990, 2022, by = 5)) + 
+      scale_y_continuous(breaks = seq(0, 85000, by = 20000),
+                         limits = c(0, 85000)) +
+      theme(axis.title.x = element_blank()) +
+      scale_color_manual(values=c("blue", "red"))+
+      theme(legend.title=element_blank(),
+            legend.position="top") 
+    }else{
+    data %>% ggplot(aes(x=x)) + 
+      geom_errorbar(aes(ymin=ci_min, ymax=ci_max, color = type), width=.2,
+                    position=position_dodge(0.1)) +
+      geom_point(aes(y=m, color = type), size = 2.5) +
+      geom_line(aes(y=m, color = type)) +
+      geom_hline(yintercept = 40000, linetype = 2, size = 1.4) +
+      labs(y = "Wintermaximum") +
+      scale_x_continuous(breaks = seq(1990, 2022, by = 5)) + 
+      scale_y_continuous(breaks = seq(0, 85000, by = 20000),
+                         limits = c(0, 85000)) +
+      theme(axis.title.x = element_blank()) +
+      scale_color_manual(values=c("blue", "red","green"))+
+      theme(legend.title=element_blank(),
+            legend.position="top")
+      }
+        }
+```
+
+```{r 100-figuur-wintermaximum-Natuurindicatorberekening, fig.height=6, fig.width=15}
+
+mav_Zsc_ZR %>%   plot_mav()
+mav_Zsc_ZR %>% bind_rows(mav_Zsc_ZR_Sigma)  %>% 
+  plot_mav()
+
+ggsave(paste0(pad_figuren, "100_figuur_Natuurindicator_website2026.png"), width = 30, height = 15, units = "cm")
+
+
+```
